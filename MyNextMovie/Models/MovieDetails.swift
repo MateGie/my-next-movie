@@ -77,6 +77,8 @@ nonisolated struct CountryReleaseDates: Decodable {
 /// One release date with the age certification in that country.
 nonisolated struct ReleaseDate: Decodable {
     let certification: String
+    let releaseDate: String
+    let type: Int
 }
 
 /// Streaming and other services of the movie, keyed by country code.
@@ -237,9 +239,46 @@ func logoURL(_ provider: WatchProvider) -> URL? {
 
 let tmdbProfileBaseURL = "https://image.tmdb.org/t/p/w185"
 private let tmdbLogoBaseURL = "https://image.tmdb.org/t/p/w92"
+nonisolated let releaseTypeTheatricalLimited = 2
+nonisolated let releaseTypeTheatrical = 3
+nonisolated let typicalCinemaRunInDays = 42
 
 private let directorJob = "Director"
 private let directorNameSeparator = ", "
 private let trailerVideoSite = "YouTube"
 private let trailerVideoType = "Trailer"
 private let trailerURLPrefix = "https://www.youtube.com/watch?v="
+private let releaseDayFormat = Date.ISO8601FormatStyle().year().month().day()
+
+func isInCinemas(_ details: MovieDetails, regionCode: String, today: Date) -> Bool {
+    for country in details.releaseDates.results where country.countryCode == regionCode {
+        if country.releaseDates.contains(where: {
+            isRecentTheatricalRelease($0, today: today)
+        }) {
+            return true
+        }
+    }
+    return false
+}
+
+private func isRecentTheatricalRelease(_ releaseDate: ReleaseDate, today: Date) -> Bool {
+    let isTheatrical =
+        releaseDate.type == releaseTypeTheatricalLimited
+        || releaseDate.type == releaseTypeTheatrical
+    let daysSinceRelease = daysSinceReleaseDay(releaseDate.releaseDate, today: today)
+    return isTheatrical && (0...typicalCinemaRunInDays).contains(daysSinceRelease)
+}
+
+func daysSinceReleaseDay(_ releaseDate: String, today: Date) -> Int {
+    let releaseDayString = String(releaseDate.prefix(10))
+    guard releaseDayString.count == 10,
+        let releaseDay = try? releaseDayFormat.parse(releaseDayString),
+        let todayDay = try? releaseDayFormat.parse(releaseDayFormat.format(today))
+    else {
+        return -1
+    }
+
+    let elapsedSeconds = todayDay.timeIntervalSince(releaseDay)
+    guard elapsedSeconds >= 0 else { return -1 }
+    return Int(elapsedSeconds / 86_400)
+}

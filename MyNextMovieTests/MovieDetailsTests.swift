@@ -71,8 +71,25 @@ struct MovieDetailsTests {
     }
 
     @Test func certificationSkipsEmptyOnes() {
-        let polishDates = [ReleaseDate(certification: ""), ReleaseDate(certification: "16")]
-        let americanDates = [ReleaseDate(certification: "R")]
+        let polishDates = [
+            ReleaseDate(
+                certification: "",
+                releaseDate: "2026-10-17T00:00:00.000Z",
+                type: releaseTypeTheatrical
+            ),
+            ReleaseDate(
+                certification: "16",
+                releaseDate: "2026-10-17T00:00:00.000Z",
+                type: releaseTypeTheatrical
+            ),
+        ]
+        let americanDates = [
+            ReleaseDate(
+                certification: "R",
+                releaseDate: "2026-10-17T00:00:00.000Z",
+                type: releaseTypeTheatrical
+            )
+        ]
         let releaseDates = [
             CountryReleaseDates(countryCode: "PL", releaseDates: polishDates),
             CountryReleaseDates(countryCode: "US", releaseDates: americanDates),
@@ -113,7 +130,13 @@ struct MovieDetailsTests {
     }
 
     @Test func factsLineAddsRuntimeAndCertification() {
-        let polishDates = [ReleaseDate(certification: "16")]
+        let polishDates = [
+            ReleaseDate(
+                certification: "16",
+                releaseDate: "2026-10-17T00:00:00.000Z",
+                type: releaseTypeTheatrical
+            )
+        ]
         let polishReleaseDates = [
             CountryReleaseDates(countryCode: "PL", releaseDates: polishDates)
         ]
@@ -140,6 +163,47 @@ struct MovieDetailsTests {
     }
 }
 
+@MainActor
+struct InCinemasTests {
+    @Test func recentCinemaPremiereIsInCinemas() {
+        #expect(
+            isInCinemas(
+                detailsForRelease("2026-10-17T00:00:00.000Z"), regionCode: "PL",
+                today: cinemaTestToday))
+    }
+
+    @Test func limitedReleaseCountsToo() {
+        let details = detailsForRelease(
+            "2026-10-17T00:00:00.000Z", type: releaseTypeTheatricalLimited)
+        #expect(isInCinemas(details, regionCode: "PL", today: cinemaTestToday))
+    }
+
+    @Test func oldPremiereIsNotInCinemas() {
+        let details = detailsForRelease("2026-09-24T00:00:00.000Z")
+        #expect(!isInCinemas(details, regionCode: "PL", today: cinemaTestToday))
+    }
+
+    @Test func futurePremiereIsNotInCinemasYet() {
+        let details = detailsForRelease("2026-11-07T00:00:00.000Z")
+        #expect(!isInCinemas(details, regionCode: "PL", today: cinemaTestToday))
+    }
+
+    @Test func digitalReleaseIsNotCinema() {
+        let details = detailsForRelease("2026-10-17T00:00:00.000Z", type: 4)
+        #expect(!isInCinemas(details, regionCode: "PL", today: cinemaTestToday))
+    }
+
+    @Test func premiereInAnotherCountryDoesNotCount() {
+        let details = detailsForRelease("2026-10-17T00:00:00.000Z", countryCode: "US")
+        #expect(!isInCinemas(details, regionCode: "PL", today: cinemaTestToday))
+    }
+
+    @Test func unreadableDateIsNotInCinemas() {
+        let details = detailsForRelease("not-a-date")
+        #expect(!isInCinemas(details, regionCode: "PL", today: cinemaTestToday))
+    }
+}
+
 private let matrixJSON = """
     {
         "id": 603,
@@ -161,8 +225,8 @@ private let matrixJSON = """
             {"key": "official", "site": "YouTube", "type": "Trailer", "official": true}
         ]},
         "release_dates": {"results": [{"iso_3166_1": "PL", "release_dates": [
-            {"certification": ""},
-            {"certification": "16"}
+            {"certification": "", "release_date": "2026-10-17T00:00:00.000Z", "type": 3},
+            {"certification": "16", "release_date": "2026-10-17T00:00:00.000Z", "type": 3}
         ]}]},
         "watch/providers": {"results": {"PL": {
             "link": "https://www.themoviedb.org/movie/603",
@@ -207,3 +271,16 @@ private func makeDetails(
         recommendations: TMDBMoviePage(results: [])
     )
 }
+
+@MainActor
+private func detailsForRelease(
+    _ releaseDate: String,
+    type: Int = releaseTypeTheatrical,
+    countryCode: String = "PL"
+) -> MovieDetails {
+    let date = ReleaseDate(certification: "", releaseDate: releaseDate, type: type)
+    let country = CountryReleaseDates(countryCode: countryCode, releaseDates: [date])
+    return makeDetails(releaseDates: [country])
+}
+
+private let cinemaTestToday = Date(timeIntervalSince1970: 1_793_923_200)

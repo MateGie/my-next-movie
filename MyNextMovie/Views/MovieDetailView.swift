@@ -11,6 +11,7 @@ private let posterShadowOffset: CGFloat = 10
 struct MovieDetailView: View {
     let movie: Movie
     @State private var viewModel: MovieDetailViewModel
+    @State private var isShowingCinemas = false
 
     init(movie: Movie, loadDetails: @escaping MovieDetailsLoader) {
         self.movie = movie
@@ -24,6 +25,7 @@ struct MovieDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { SaveMovieButton(movie: movie) }
             .task { await viewModel.loadIfNeeded() }
+            .sheet(isPresented: $isShowingCinemas, content: cinemasMap)
     }
 
     private var scrollContent: some View {
@@ -31,6 +33,9 @@ struct MovieDetailView: View {
             MovieBackdrop(movie: movie)
             MovieInfo(movie: movie, details: viewModel.details)
                 .padding(.horizontal)
+            if isInCinemas(viewModel.details, regionCode: watchRegionCode, today: .now) {
+                cinemasCallout
+            }
             detailContent
         }
         .padding(.bottom, spacingHuge)
@@ -49,6 +54,42 @@ struct MovieDetailView: View {
                 Task { await viewModel.load() }
             }
         }
+    }
+
+    private var cinemasCallout: some View {
+        NowInCinemasCallout(isPresented: $isShowingCinemas)
+    }
+
+    private func cinemasMap() -> some View {
+        CinemaMapView(
+            viewModel: CinemaMapViewModel(
+                cinemas: wroclawCinemas,
+                findUserLocation: findUserLocation,
+                lastKnownLocation: lastKnownUserLocation
+            ),
+            findRoute: findMapKitRoute,
+            placement: .sheet
+        )
+    }
+}
+
+private struct NowInCinemasCallout: View {
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: spacingSmall) {
+            Button("Now in Cinemas", systemImage: symbolNameCinema, action: showCinemas)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(.borderedProminent)
+            Text("See the cinemas near you. Showtimes are on each cinema's website.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal)
+    }
+
+    private func showCinemas() {
+        isPresented = true
     }
 }
 

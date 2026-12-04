@@ -94,8 +94,16 @@ private let matrixReleaseDates = ReleaseDateList(results: [
     CountryReleaseDates(
         countryCode: "PL",
         releaseDates: [
-            ReleaseDate(certification: ""),
-            ReleaseDate(certification: "16"),
+            ReleaseDate(
+                certification: "",
+                releaseDate: "1999-03-31T00:00:00.000Z",
+                type: releaseTypeTheatrical
+            ),
+            ReleaseDate(
+                certification: "16",
+                releaseDate: "1999-03-31T00:00:00.000Z",
+                type: releaseTypeTheatrical
+            ),
         ])
 ])
 
