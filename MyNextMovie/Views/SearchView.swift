@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 
 /// How long to wait after the last keystroke before searching.
@@ -9,6 +10,9 @@ private let searchInputKeySeparator = "|"
 
 struct SearchView: View {
     @State private var viewModel: SearchViewModel
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \SearchHistoryEntry.searchedAt, order: .reverse)
+    private var searchHistoryEntries: [SearchHistoryEntry]
     let loadDetails: MovieDetailsLoader
 
     init(viewModel: SearchViewModel, loadDetails: @escaping MovieDetailsLoader) {
@@ -24,6 +28,7 @@ struct SearchView: View {
             }
             .navigationTitle("Search")
             .searchable(text: $viewModel.query, prompt: "Title or keyword")
+            .onSubmit(of: .search) { submitSearch() }
             .navigationDestination(for: Movie.self) { movie in
                 MovieDetailView(movie: movie, loadDetails: loadDetails)
             }
@@ -41,10 +46,10 @@ struct SearchView: View {
     private var content: some View {
         switch viewModel.state {
         case .idle:
-            ContentUnavailableView(
-                "Find a movie",
-                systemImage: symbolNameSearch,
-                description: Text("Search by title or keyword, or pick a genre.")
+            SearchStartView(
+                searches: Array(searchHistoryEntries.prefix(maxSearchHistoryCount)),
+                selectQuery: selectQuery,
+                clearHistory: { clearSearchHistory(modelContext) }
             )
         case .loading:
             ProgressView()
@@ -57,6 +62,15 @@ struct SearchView: View {
         }
     }
 
+    private func submitSearch() {
+        recordSearch(modelContext, query: viewModel.query, now: .now)
+    }
+
+    private func selectQuery(_ query: String) {
+        viewModel.query = query
+        recordSearch(modelContext, query: query, now: .now)
+    }
+
     /// Waits until the user stops typing. Every keystroke cancels the previous wait.
     private func searchAfterPause() async {
         try? await Task.sleep(for: searchDelayAfterTyping)
@@ -64,6 +78,61 @@ struct SearchView: View {
             return
         }
         await viewModel.search()
+    }
+}
+
+private struct SearchStartView: View {
+    let searches: [SearchHistoryEntry]
+    let selectQuery: (String) -> Void
+    let clearHistory: () -> Void
+
+    var body: some View {
+        if searches.isEmpty {
+            emptyState
+        } else {
+            historyList
+        }
+    }
+
+    private var emptyState: some View {
+        ContentUnavailableView(
+            "Find a movie",
+            systemImage: symbolNameSearch,
+            description: Text("Search by title or keyword, or pick a genre.")
+        )
+    }
+
+    private var historyList: some View {
+        List { historySection }
+            .listStyle(.plain)
+    }
+
+    private var historySection: some View {
+        Section {
+            ForEach(searches) { entry in
+                SearchHistoryRow(entry: entry, selectQuery: selectQuery)
+            }
+        } header: {
+            HStack {
+                Text("Recent Searches")
+                Spacer()
+                Button("Clear", action: clearHistory)
+            }
+        }
+    }
+}
+
+private struct SearchHistoryRow: View {
+    let entry: SearchHistoryEntry
+    let selectQuery: (String) -> Void
+
+    var body: some View {
+        Button {
+            selectQuery(entry.query)
+        } label: {
+            Label(entry.query, systemImage: symbolNameHistory)
+                .foregroundStyle(.primary)
+        }
     }
 }
 
@@ -160,4 +229,5 @@ private struct SearchResultRow: View {
         viewModel: SearchViewModel(searchMovies: searchTMDBMovies),
         loadDetails: fetchMovieDetails
     )
+    .modelContainer(for: storedModelTypes, inMemory: true)
 }

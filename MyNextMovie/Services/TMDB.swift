@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 let tmdbScheme = "https"
 let tmdbHost = "api.themoviedb.org"
@@ -105,6 +106,15 @@ func fetchPopularMovies() async throws -> [Movie] {
     return try decodeTMDBMovies(data)
 }
 
+/// Popular movies from TMDB, falling back to the last response when offline.
+func loadPopularMovies(cache: ModelContext) async throws -> [Movie] {
+    let address = tmdbPopularURL(apiKey: tmdbAPIKey())
+    let data = try await fetchWithCacheFallback(cache, key: "popular") {
+        try await fetchTMDBData(address)
+    }
+    return try decodeTMDBMovies(data)
+}
+
 /// Search of TMDB movies by text and genre.
 func searchTMDBMovies(query: String, genreId: Int) async throws -> [Movie] {
     let trimmedQuery = query.trimmingCharacters(in: .whitespaces)
@@ -121,6 +131,15 @@ func searchTMDBMovies(query: String, genreId: Int) async throws -> [Movie] {
 func fetchMovieDetails(movieId: Int) async throws -> MovieDetails {
     let address = tmdbMovieDetailsURL(movieId: movieId, apiKey: tmdbAPIKey())
     let data = try await fetchTMDBData(address)
+    return try decodeTMDBMovieDetails(data)
+}
+
+/// Movie details from TMDB, falling back to the last response when offline.
+func loadTMDBMovieDetails(movieId: Int, cache: ModelContext) async throws -> MovieDetails {
+    let address = tmdbMovieDetailsURL(movieId: movieId, apiKey: tmdbAPIKey())
+    let data = try await fetchWithCacheFallback(cache, key: "movie/\(movieId)") {
+        try await fetchTMDBData(address)
+    }
     return try decodeTMDBMovieDetails(data)
 }
 
