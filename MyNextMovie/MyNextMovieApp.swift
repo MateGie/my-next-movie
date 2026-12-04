@@ -12,12 +12,22 @@ struct MyNextMovieApp: App {
 private struct RootView: View {
     var body: some View {
         TabView {
-            Tab("Movies", systemImage: symbolNameMovies) {
-                MovieListView(viewModel: MovieListViewModel(loadMovies: loadSampleMovies))
-            }
-            Tab("Search", systemImage: symbolNameSearch, role: .search) {
-                SearchView(viewModel: SearchViewModel(searchMovies: searchSampleMovies))
-            }
+            Tab("Movies", systemImage: symbolNameMovies) { moviesContent }
+            Tab("Search", systemImage: symbolNameSearch, role: .search) { searchContent }
         }
+    }
+
+    private var moviesContent: some View {
+        MovieListView(
+            viewModel: MovieListViewModel(loadMovies: fetchPopularMovies),
+            loadDetails: fetchMovieDetails
+        )
+    }
+
+    private var searchContent: some View {
+        SearchView(
+            viewModel: SearchViewModel(searchMovies: searchTMDBMovies),
+            loadDetails: fetchMovieDetails
+        )
     }
 }

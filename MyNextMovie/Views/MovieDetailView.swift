@@ -9,17 +9,44 @@ private let posterShadowOffset: CGFloat = 10
 
 struct MovieDetailView: View {
     let movie: Movie
+    @State private var viewModel: MovieDetailViewModel
+
+    init(movie: Movie, loadDetails: @escaping MovieDetailsLoader) {
+        self.movie = movie
+        self._viewModel = State(
+            initialValue: MovieDetailViewModel(movieId: movie.id, loadDetails: loadDetails))
+    }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: spacingExtraLarge) {
-                MovieBackdrop(movie: movie)
-                MovieInfo(movie: movie).padding(.horizontal)
-            }
-            .padding(.bottom, spacingHuge)
+        ScrollView { scrollContent }
+            .ignoresSafeArea(edges: .top)
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await viewModel.loadIfNeeded() }
+    }
+
+    private var scrollContent: some View {
+        VStack(alignment: .leading, spacing: spacingExtraLarge) {
+            MovieBackdrop(movie: movie)
+            MovieInfo(movie: movie, details: viewModel.details)
+                .padding(.horizontal)
+            detailContent
         }
-        .ignoresSafeArea(edges: .top)
-        .navigationBarTitleDisplayMode(.inline)
+        .padding(.bottom, spacingHuge)
+    }
+
+    @ViewBuilder
+    private var detailContent: some View {
+        switch viewModel.state {
+        case .idle, .loading:
+            ProgressView()
+                .frame(maxWidth: .infinity)
+        case .loaded:
+            MovieDetailSections(details: viewModel.details)
+        case .failed:
+            ErrorView(title: "Could not load details", message: viewModel.errorMessage) {
+                Task { await viewModel.load() }
+            }
+        }
     }
 }
 
@@ -68,22 +95,34 @@ private struct BlurredPoster: View {
 /// Title, year and rating, genres and overview under the backdrop.
 private struct MovieInfo: View {
     let movie: Movie
+    let details: MovieDetails
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacingLarge) {
-            heading
+            titleAndFacts
             GenreRow(genreIds: knownGenreIds(movie))
             overview
+            directorInfo
         }
     }
 
-    private var heading: some View {
+    private var titleAndFacts: some View {
         VStack(alignment: .leading, spacing: spacingSmall) {
             Text(movie.title)
                 .font(.system(.largeTitle, design: .serif, weight: .bold))
-            Text(yearAndRating(movie))
+            tagline
+            Text(movieFactsLine(movie, details, regionCode: watchRegionCode))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var tagline: some View {
+        if !details.tagline.isEmpty {
+            Text(details.tagline)
+                .font(.subheadline)
+                .italic()
         }
     }
 
@@ -92,6 +131,16 @@ private struct MovieInfo: View {
             Text("Overview")
                 .font(.headline)
             Text(movie.overview)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var directorInfo: some View {
+        let directors = directorNames(details)
+        if !directors.isEmpty {
+            Text("Directed by \(directors)")
+                .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
     }
@@ -116,7 +165,9 @@ private struct GenreRow: View {
 }
 
 #Preview {
-    NavigationStack {
-        MovieDetailView(movie: sampleMovies[0])
+    PopularMoviesPreview { movies in
+        NavigationStack {
+            MovieDetailView(movie: movies[0], loadDetails: fetchMovieDetails)
+        }
     }
 }
