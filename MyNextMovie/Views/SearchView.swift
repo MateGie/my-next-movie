@@ -4,19 +4,25 @@ import SwiftUI
 /// How long to wait after the last keystroke before searching.
 private let searchDelayAfterTyping = Duration.milliseconds(300)
 
-private let searchResultThumbnailWidth: CGFloat = 56
-private let searchResultTitleMaxLines = 2
 private let searchInputKeySeparator = "|"
+private let maxWishLength = 200
 
 struct SearchView: View {
     @State private var viewModel: SearchViewModel
+    @State private var wishViewModel: WishSearchViewModel
+    @State private var isShowingAIResults = false
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \SearchHistoryEntry.searchedAt, order: .reverse)
     private var searchHistoryEntries: [SearchHistoryEntry]
     let loadDetails: MovieDetailsLoader
 
-    init(viewModel: SearchViewModel, loadDetails: @escaping MovieDetailsLoader) {
+    init(
+        viewModel: SearchViewModel,
+        wishViewModel: WishSearchViewModel,
+        loadDetails: @escaping MovieDetailsLoader
+    ) {
         _viewModel = State(initialValue: viewModel)
+        _wishViewModel = State(initialValue: wishViewModel)
         self.loadDetails = loadDetails
     }
 
@@ -24,11 +30,14 @@ struct SearchView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 genreFilter
+                aiSearchControl
                 content.frame(maxHeight: .infinity)
             }
             .navigationTitle("Search")
             .searchable(text: $viewModel.query, prompt: "Title or keyword")
-            .onSubmit(of: .search) { submitSearch() }
+            .onSubmit(of: .search, askAI)
+            .onChange(of: viewModel.query) { _, _ in isShowingAIResults = false }
+            .onChange(of: viewModel.selectedGenreId) { _, _ in isShowingAIResults = false }
             .navigationDestination(for: Movie.self) { movie in
                 MovieDetailView(movie: movie, loadDetails: loadDetails)
             }
@@ -43,7 +52,50 @@ struct SearchView: View {
     }
 
     @ViewBuilder
+    private var aiSearchControl: some View {
+        if isShowingAIResults {
+            aiSummaryBar
+        } else if !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            askAIButton
+        }
+    }
+
+    @ViewBuilder
+    private var aiSummaryBar: some View {
+        let summary =
+            wishViewModel.isPlainSearch
+            ? wishViewModel.plainSearchReason
+            : filtersSummary(wishViewModel.filters)
+        if !summary.isEmpty {
+            Text(summary)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal)
+                .padding(.vertical, spacingSmall)
+        }
+    }
+
+    private var askAIButton: some View {
+        Button(action: askAI) {
+            Label("Ask AI", systemImage: symbolNameWish)
+                .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, spacingSmall)
+    }
+
+    @ViewBuilder
     private var content: some View {
+        if isShowingAIResults {
+            wishContent
+        } else {
+            searchContent
+        }
+    }
+
+    @ViewBuilder
+    private var searchContent: some View {
         switch viewModel.state {
         case .idle:
             SearchStartView(
@@ -62,8 +114,28 @@ struct SearchView: View {
         }
     }
 
-    private func submitSearch() {
-        recordSearch(modelContext, query: viewModel.query, now: .now)
+    @ViewBuilder
+    private var wishContent: some View {
+        switch wishViewModel.state {
+        case .idle, .loading:
+            ProgressView()
+        case .loaded:
+            SearchResults(movies: wishViewModel.movies, query: wishViewModel.wish)
+        case .failed:
+            ErrorView(title: "Search failed", message: wishViewModel.errorMessage) {
+                Task { await wishViewModel.search() }
+            }
+        }
+    }
+
+    private func askAI() {
+        let query = viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+        let wish = String(String.UnicodeScalarView(query.unicodeScalars.prefix(maxWishLength)))
+        wishViewModel.wish = wish
+        isShowingAIResults = true
+        recordSearch(modelContext, query: query, now: .now)
+        Task { await wishViewModel.search() }
     }
 
     private func selectQuery(_ query: String) {
@@ -171,62 +243,14 @@ private struct GenreFilter: View {
     }
 }
 
-/// Found movies as a list, or a "no results" message when nothing matches.
-private struct SearchResults: View {
-    let movies: [Movie]
-    let query: String
-
-    @ViewBuilder
-    var body: some View {
-        if movies.isEmpty {
-            ContentUnavailableView.search(text: query)
-        } else {
-            List(movies) { movie in
-                SearchResultRow(movie: movie)
-            }
-            .listStyle(.plain)
-        }
-    }
-}
-
-/// One found movie: a small poster on the left, the title, subtitle and rating on the right.
-/// Tapping it opens the movie details.
-private struct SearchResultRow: View {
-    let movie: Movie
-
-    var body: some View {
-        NavigationLink(value: movie) {
-            HStack(spacing: spacingMedium) {
-                thumbnail
-                details
-            }
-            .padding(.vertical, spacingExtraSmall)
-        }
-    }
-
-    private var thumbnail: some View {
-        PosterView(movie: movie, cornerRadius: thumbnailCornerRadius)
-            .frame(width: searchResultThumbnailWidth)
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: spacingExtraSmall) {
-            Text(movie.title)
-                .font(.headline)
-                .lineLimit(searchResultTitleMaxLines)
-            Text(movieSubtitle(movie))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Text(ratingWithStar(movie))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
 #Preview {
     SearchView(
         viewModel: SearchViewModel(searchMovies: searchTMDBMovies),
+        wishViewModel: WishSearchViewModel(
+            parseWish: { _ in noMovieFilters },
+            searchByFilters: { _ in [] },
+            searchByText: { _, _ in [] }
+        ),
         loadDetails: fetchMovieDetails
     )
     .modelContainer(for: storedModelTypes, inMemory: true)

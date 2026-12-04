@@ -125,8 +125,15 @@ private struct AppTabs: View {
     }
 
     private var searchContent: some View {
-        SearchView(
-            viewModel: SearchViewModel(searchMovies: searchTMDBMovies),
+        let viewModel = SearchViewModel(searchMovies: searchTMDBMovies)
+        let wishViewModel = WishSearchViewModel(
+            parseWish: parseWishWithAI,
+            searchByFilters: searchTMDBMoviesByFilters,
+            searchByText: searchTMDBMovies
+        )
+        return SearchView(
+            viewModel: viewModel,
+            wishViewModel: wishViewModel,
             loadDetails: loadDetails
         )
     }

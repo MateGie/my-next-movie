@@ -5,6 +5,7 @@ let supabaseSavedMoviesTable = "saved_movies"
 let supabaseMovieIdColumn = "id"
 let supabaseSavedAtColumn = "saved_at"
 let supabaseSavedMoviesConflictKey = "user_id,id"
+let supabaseFunctionMovieFilters = "movie-filters"
 let minimumPasswordLength = 6
 let testAccountEmail = "test@test.test"
 let testAccountPassword = "test"
@@ -12,6 +13,10 @@ let testAccountPassword = "test"
 nonisolated struct SupabaseError: LocalizedError {
     let message: String
     var errorDescription: String? { message }
+}
+
+nonisolated struct MovieWishRequest: Encodable {
+    let wish: String
 }
 
 nonisolated struct CloudSavedMovie: Codable, Equatable {
@@ -114,6 +119,25 @@ func removeCloudSavedMovie(movieId: Int) async throws {
         .execute()
 }
 
+func parseWishWithAI(_ wish: String) async throws -> MovieFilters {
+    let client = try requireSupabaseClient()
+    let options = FunctionInvokeOptions(body: MovieWishRequest(wish: wish))
+    do {
+        return try await client.functions.invoke(supabaseFunctionMovieFilters, options: options)
+    } catch FunctionsError.httpError(let status, let data) {
+        throw SupabaseError(message: functionErrorMessage(statusCode: status, data: data))
+    }
+}
+
+func functionErrorMessage(statusCode: Int, data: Data) -> String {
+    if let response = try? JSONDecoder().decode(FunctionErrorResponse.self, from: data),
+        !response.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    {
+        return response.message
+    }
+    return "AI search failed with status \(statusCode)."
+}
+
 let supabaseAccountService = AccountService(
     signedInEmail: supabaseSignedInEmail,
     signIn: signInToSupabase,
@@ -126,3 +150,7 @@ let supabaseSavedMoviesCloud = SavedMoviesCloud(
     uploadMovies: uploadCloudSavedMovies,
     removeMovie: removeCloudSavedMovie
 )
+
+private nonisolated struct FunctionErrorResponse: Decodable {
+    let message: String
+}
