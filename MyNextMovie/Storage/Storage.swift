@@ -10,6 +10,13 @@ func fetchSavedMovies(_ context: ModelContext, movieId: Int) -> [SavedMovie] {
     return (try? context.fetch(descriptor)) ?? []
 }
 
+func fetchRemovedSavedMovies(_ context: ModelContext, movieId: Int) -> [RemovedSavedMovie] {
+    let descriptor = FetchDescriptor<RemovedSavedMovie>(
+        predicate: #Predicate { $0.movieId == movieId }
+    )
+    return (try? context.fetch(descriptor)) ?? []
+}
+
 func isMovieSaved(_ context: ModelContext, movieId: Int) -> Bool {
     !fetchSavedMovies(context, movieId: movieId).isEmpty
 }
@@ -17,11 +24,41 @@ func isMovieSaved(_ context: ModelContext, movieId: Int) -> Bool {
 func toggleSavedMovie(_ context: ModelContext, _ movie: Movie, now: Date) {
     let savedCopies = fetchSavedMovies(context, movieId: movie.id)
     if savedCopies.isEmpty {
-        context.insert(SavedMovie(movie: movie, savedAt: now))
+        for mark in fetchRemovedSavedMovies(context, movieId: movie.id) {
+            context.delete(mark)
+        }
+        context.insert(SavedMovie(movie: movie, savedAt: now, isInCloud: false))
     } else {
         for savedCopy in savedCopies {
+            let movieId = savedCopy.movieId
+            let wasInCloud = savedCopy.isInCloud
             context.delete(savedCopy)
+            if wasInCloud {
+                markSavedMovieForRemoval(context, movieId: movieId)
+            }
         }
+    }
+}
+
+private func markSavedMovieForRemoval(_ context: ModelContext, movieId: Int) {
+    guard fetchRemovedSavedMovies(context, movieId: movieId).isEmpty
+    else {
+        return
+    }
+    context.insert(RemovedSavedMovie(movieId: movieId))
+}
+
+func clearSavedMovies(_ context: ModelContext) {
+    guard let savedMovies = try? context.fetch(FetchDescriptor<SavedMovie>()),
+        let removalMarks = try? context.fetch(FetchDescriptor<RemovedSavedMovie>())
+    else {
+        return
+    }
+    for savedMovie in savedMovies {
+        context.delete(savedMovie)
+    }
+    for removalMark in removalMarks {
+        context.delete(removalMark)
     }
 }
 
